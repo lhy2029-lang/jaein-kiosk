@@ -342,9 +342,6 @@
 
     <!-- 셀프 체크인 iframe 뷰 (GAS 웹앱) -->
     <div id="viewCheckIn" class="fullscreen-view">
-      <button class="floating-home-btn" onclick="goHome()">
-        <span>🏠</span> <span>처음 화면으로</span>
-      </button>
       <iframe
         id="checkInIframe"
         class="full-iframe"
@@ -356,8 +353,8 @@
 
     <!-- 디지털관광주민증 iframe 뷰 (최상위 HTTPS에서 직접 카메라 권한 위임) -->
     <div id="viewTourCard" class="fullscreen-view">
-      <button class="floating-home-btn" onclick="goHome()">
-        <span>🏠</span> <span>처음 화면으로</span>
+      <button class="floating-home-btn" id="tourCardBackBtn" onclick="closeTourCardOverlay()">
+        <span id="tourCardBackIcon">🏠</span> <span id="tourCardBackText">처음 화면으로</span>
       </button>
       <iframe
         id="tourCardIframe"
@@ -441,6 +438,7 @@
 
     const AUTO_RETURN_SECONDS = 180;
     let tourTimerInterval = null;
+    let tourReturnToCheckIn = false;
     let isVoiceGuideEnabled = false;
     let wakeLock = null;
 
@@ -539,19 +537,39 @@
 
       const view = document.getElementById('viewCheckIn');
       const iframe = document.getElementById('checkInIframe');
-      iframe.onload = hideLoading;
+      iframe.onload = () => {
+        hideLoading();
+      };
       iframe.src = GAS_CHECKIN_URL;
       view.style.display = 'flex';
       setTimeout(hideLoading, 4000);
       voiceRead('셀프 체크인 화면으로 이동합니다.');
     }
 
-    function openTourCardView() {
+    function openTourCardView(returnToCheckIn = false) {
       clearTimers();
+      tourReturnToCheckIn = !!returnToCheckIn;
+
+      const backIcon = document.getElementById('tourCardBackIcon');
+      const backText = document.getElementById('tourCardBackText');
+      if (backIcon && backText) {
+        if (tourReturnToCheckIn) {
+          backIcon.innerText = '✅';
+          backText.innerText = '스캔 완료 · 체크인으로';
+        } else {
+          backIcon.innerText = '🏠';
+          backText.innerText = '처음 화면으로';
+        }
+      }
+
       showLoading('디지털관광주민증 화면을 불러오는 중입니다...');
       document.getElementById('mainHeader').style.display = 'none';
       document.getElementById('mainHome').style.display = 'none';
-      document.getElementById('viewCheckIn').style.display = 'none';
+
+      // 체크인 도중 QR 스캔하러 온 경우, 체크인 iframe(src)은 유지해 입력 상태를 보존!
+      if (!tourReturnToCheckIn) {
+        document.getElementById('viewCheckIn').style.display = 'none';
+      }
 
       const view = document.getElementById('viewTourCard');
       const iframe = document.getElementById('tourCardIframe');
@@ -559,18 +577,33 @@
       iframe.src = TOUR_CARD_URL;
       view.style.display = 'flex';
       setTimeout(hideLoading, 4000);
-      voiceRead('디지털 관광주민증 확인 화면입니다. 카메라 권한 요청 시 허용을 눌러주세요.');
+      voiceRead('디지털 관광주민증 확인 화면입니다. 고객님 스마트폰의 QR코드를 태블릿 카메라에 스캔해 주세요.');
 
       startTourAutoReturnTimer();
+    }
+
+    function closeTourCardOverlay() {
+      if (tourReturnToCheckIn) {
+        clearTimers();
+        hideLoading();
+        document.getElementById('tourCardIframe').src = '';
+        document.getElementById('viewTourCard').style.display = 'none';
+        document.getElementById('viewCheckIn').style.display = 'flex';
+        tourReturnToCheckIn = false;
+        voiceRead('체크인 화면으로 돌아왔습니다. 확인 완료 버튼을 눌러 계속 진행해 주세요.');
+      } else {
+        goHome();
+      }
     }
 
     function startTourAutoReturnTimer() {
       let left = AUTO_RETURN_SECONDS;
       const pill = document.getElementById('tourTimerPill');
+      const label = tourReturnToCheckIn ? '체크인 화면으로 복귀' : '처음 화면으로 복귀';
       const updateText = () => {
         const min = Math.floor(left / 60);
         const sec = left % 60;
-        if (pill) pill.innerText = `${min}분 ${sec < 10 ? '0' : ''}${sec}초 후 처음 화면으로 복귀`;
+        if (pill) pill.innerText = `${min}분 ${sec < 10 ? '0' : ''}${sec}초 후 ${label}`;
       };
       updateText();
 
@@ -578,7 +611,7 @@
         left--;
         updateText();
         if (left <= 0) {
-          goHome();
+          closeTourCardOverlay();
         }
       }, 1000);
     }
@@ -586,6 +619,7 @@
     function goHome() {
       clearTimers();
       hideLoading();
+      tourReturnToCheckIn = false;
 
       document.getElementById('checkInIframe').src = '';
       document.getElementById('tourCardIframe').src = '';
@@ -596,6 +630,16 @@
       document.getElementById('mainHome').style.display = 'flex';
       voiceRead('처음 화면입니다. 셀프 체크인 또는 디지털 관광주민증 확인을 선택해 주세요.');
     }
+
+    // GAS 체크인 화면 내부(self_checkin_2)의 신호 수신
+    window.addEventListener('message', function(event) {
+      if (!event || !event.data) return;
+      if (event.data.type === 'GO_HOME') {
+        goHome();
+      } else if (event.data.type === 'OPEN_TOUR_CARD_RETURN_TO_CHECKIN') {
+        openTourCardView(true);
+      }
+    });
 
     window.onload = function() {
       requestWakeLock();
