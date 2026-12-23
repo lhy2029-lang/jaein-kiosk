@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>재인폭포 오토캠핑장 키오스크</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="재인폭포 키오스크">
+
+  <style>
+    :root {
+      --primary: #1e5ba3;
+      --primary-dark: #0f3d73;
+      --primary-light: #e8f1fa;
+      --tour-color: #0d9488;
+      --tour-dark: #0f766e;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #1e293b;
+      --text-muted: #64748b;
+      --font-scale: 1;
+    }
+
+    body.senior-mode {
+      --font-scale: 1.22;
+      --text: #000000;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", sans-serif;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg);
+      color: var(--text);
+      user-select: none;
+      font-size: calc(14px * var(--font-scale));
+      overflow: hidden;
+    }
+
+    #kioskApp {
+      width: 100%;
+      height: 100%;
+      min-height: 100vh;
+      min-height: -webkit-fill-available;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg);
+      position: relative;
+    }
+
+    #kioskApp:fullscreen, #kioskApp:-webkit-full-screen {
+      width: 100vw !important;
+      height: 100vh !important;
+      background-color: var(--bg) !important;
+    }
+
+    header {
+      background: var(--card);
+      padding: clamp(10px, 1.8vh, 18px) clamp(16px, 3vw, 32px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      z-index: 100;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      font-size: calc(21px * var(--font-scale));
+      font-weight: 900;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .today-badge {
+      background: var(--primary-light);
+      color: var(--primary);
+      padding: 7px 14px;
+      border-radius: 20px;
+      font-weight: 700;
+      font-size: calc(13px * var(--font-scale));
+    }
+
+    .header-btn {
+      background: #f1f5f9;
+      border: 2px solid #94a3b8;
+      color: #334155;
+      padding: 7px 13px;
+      border-radius: 20px;
+      font-weight: 800;
+      font-size: calc(13px * var(--font-scale));
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.2s;
+    }
+
+    .header-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    .header-btn.voice-active { background: #1e5ba3; color: #ffffff; border-color: #1e5ba3; }
+    .header-btn.fs-active { background: #059669; color: #ffffff; border-color: #059669; }
+
+    main {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: clamp(12px, 2.5vw, 28px);
+      overflow-y: auto;
+    }
+
+    .initial-split-container {
+      width: 100%;
+      max-width: 1100px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .split-hero-title {
+      text-align: center;
+      margin-bottom: 8px;
+    }
+
+    .split-hero-title h1 {
+      font-size: calc(30px * var(--font-scale));
+      font-weight: 900;
+      color: #0f172a;
+      letter-spacing: -0.5px;
+    }
+
+    .split-hero-title p {
+      font-size: calc(16px * var(--font-scale));
+      color: var(--text-muted);
+      margin-top: 6px;
+      font-weight: 600;
+    }
+
+    .split-cards-wrapper {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: clamp(16px, 2.5vw, 32px);
+      min-height: clamp(380px, 55vh, 520px);
+    }
+
+    @media (max-width: 768px) {
+      .split-cards-wrapper { grid-template-columns: 1fr; }
+    }
+
+    .split-menu-card {
+      border-radius: 26px;
+      padding: clamp(28px, 4.5vh, 44px) clamp(22px, 3vw, 36px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .split-menu-card:active { transform: scale(0.98); }
+
+    .card-checkin {
+      background: linear-gradient(145deg, #1e5ba3, #0f3d73);
+      color: #ffffff;
+      border: 3px solid #60a5fa;
+    }
+
+    .card-tourcard {
+      background: linear-gradient(145deg, #0d9488, #115e59);
+      color: #ffffff;
+      border: 3px solid #5eead4;
+    }
+
+    .split-card-badge {
+      display: inline-block;
+      align-self: center;
+      padding: 8px 16px;
+      border-radius: 30px;
+      font-size: calc(13.5px * var(--font-scale));
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      background: rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(8px);
+      margin-bottom: 20px;
+    }
+
+    .split-card-icon {
+      font-size: clamp(56px, 8vw, 84px);
+      margin-bottom: 16px;
+      line-height: 1;
+    }
+
+    .split-card-title {
+      font-size: calc(27px * var(--font-scale));
+      font-weight: 900;
+      line-height: 1.3;
+      margin-bottom: 10px;
+      word-break: keep-all;
+    }
+
+    .split-card-desc {
+      font-size: calc(15px * var(--font-scale));
+      line-height: 1.5;
+      opacity: 0.92;
+      word-break: keep-all;
+      margin-bottom: 24px;
+    }
+
+    .split-card-btn {
+      background: rgba(255, 255, 255, 0.95);
+      border-radius: 16px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-weight: 900;
+      font-size: calc(17px * var(--font-scale));
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+    }
+
+    .card-checkin .split-card-btn { color: var(--primary-dark); }
+    .card-tourcard .split-card-btn { color: var(--tour-dark); }
+
+    /* 전체화면 iframe 뷰 (셀프 체크인 / 디지털관광주민증 공용) */
+    .fullscreen-view {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+    }
+
+    .full-iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      flex: 1;
+      background: #ffffff;
+    }
+
+    .floating-home-btn {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      z-index: 10001;
+      background: #0f172a;
+      color: #ffffff;
+      border: 3px solid #38bdf8;
+      border-radius: 50px;
+      padding: 12px 22px;
+      font-size: calc(16px * var(--font-scale));
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      transition: all 0.2s;
+    }
+
+    .floating-home-btn:active { transform: scale(0.95); }
+
+    /* 하단 작은 자동복귀 안내 바 (디지털관광주민증 전용) */
+    .timer-pill {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10001;
+      background: rgba(15, 23, 42, 0.78);
+      color: #ffffff;
+      padding: 8px 18px;
+      border-radius: 30px;
+      font-size: calc(13px * var(--font-scale));
+      font-weight: 700;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+
+    /* 로딩 표시 */
+    .iframe-loading {
+      position: fixed;
+      inset: 0;
+      background: #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 10000;
+      font-size: calc(18px * var(--font-scale));
+      font-weight: 800;
+      color: #1e5ba3;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border: 5px solid #cbd5e1;
+      border-top-color: #1e5ba3;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="kioskApp">
+
+    <!-- 로딩 오버레이 -->
+    <div id="loadingOverlay" class="iframe-loading" style="display:none;">
+      <div class="spinner"></div>
+      <div id="loadingText">화면을 불러오는 중입니다...</div>
+    </div>
+
+    <!-- 셀프 체크인 iframe 뷰 (GAS 웹앱) -->
+    <div id="viewCheckIn" class="fullscreen-view">
+      <button class="floating-home-btn" onclick="goHome()">
+        <span>🏠</span> <span>처음 화면으로</span>
+      </button>
+      <iframe
+        id="checkInIframe"
+        class="full-iframe"
+        src=""
+        allow="fullscreen"
+        allowfullscreen
+      ></iframe>
+    </div>
+
+    <!-- 디지털관광주민증 iframe 뷰 (최상위 HTTPS에서 직접 카메라 권한 위임) -->
+    <div id="viewTourCard" class="fullscreen-view">
+      <button class="floating-home-btn" onclick="goHome()">
+        <span>🏠</span> <span>처음 화면으로</span>
+      </button>
+      <iframe
+        id="tourCardIframe"
+        class="full-iframe"
+        src=""
+        allow="camera *; microphone *; geolocation *; fullscreen"
+        allowfullscreen
+      ></iframe>
+      <div class="timer-pill" id="tourTimerPill">3분 00초 후 처음 화면으로 복귀</div>
+    </div>
+
+    <!-- 메인 헤더 -->
+    <header id="mainHeader">
+      <div class="brand" onclick="goHome()">
+        🏕️ 재인폭포 오토캠핑장
+        <span style="font-size: 0.7em; background:#f59e0b; color:white; padding:2px 8px; border-radius:10px;">셀프체크인</span>
+      </div>
+      <div class="header-controls">
+        <button class="header-btn" id="fullscreenToggleBtn" onclick="toggleFullscreen()">
+          <span>⛶</span> <span id="fullscreenBtnText">전체화면</span>
+        </button>
+        <button class="header-btn" id="voiceToggleBtn" onclick="toggleVoiceGuide()">
+          <span>🔊</span> <span id="voiceBtnText">음성안내 OFF</span>
+        </button>
+        <button class="header-btn" id="seniorToggleBtn" onclick="toggleSeniorMode()">
+          <span>👓</span> <span id="seniorBtnText">큰글씨 모드</span>
+        </button>
+        <div class="today-badge">오늘 입실 고객 전용</div>
+      </div>
+    </header>
+
+    <!-- 초기 선택 화면 -->
+    <main id="mainHome">
+      <div class="initial-split-container">
+        <div class="split-hero-title">
+          <h1>재인폭포 오토캠핑장 키오스크</h1>
+          <p>원하시는 서비스를 터치해 주세요.</p>
+        </div>
+
+        <div class="split-cards-wrapper">
+          <div class="split-menu-card card-checkin" onclick="openCheckInView()">
+            <div style="text-align: center; display: flex; flex-direction: column; align-items: center; height: 100%;">
+              <span class="split-card-badge">셀프 입실 수속 (감면 대상 포함)</span>
+              <div class="split-card-icon">🏕️</div>
+              <div class="split-card-title">재인폭포오토캠핑장<br>셀프 체크인</div>
+              <div class="split-card-desc">
+                규정 확인 후 번호 입력.<br>
+                감면 대상자는 증빙서류 확인 후 계속 진행합니다.
+              </div>
+            </div>
+            <div class="split-card-btn">
+              <span>체크인 시작하기</span>
+              <span>➔</span>
+            </div>
+          </div>
+
+          <div class="split-menu-card card-tourcard" onclick="openTourCardView()">
+            <div style="text-align: center; display: flex; flex-direction: column; align-items: center; height: 100%;">
+              <span class="split-card-badge">혜택 인증</span>
+              <div class="split-card-icon">💳</div>
+              <div class="split-card-title">디지털관광주민증<br>확인하기</div>
+              <div class="split-card-desc">
+                한국관광공사 디지털 관광주민증을<br>
+                현장에서 바로 열고 혜택을 확인합니다.
+              </div>
+            </div>
+            <div class="split-card-btn">
+              <span>관광주민증 열기</span>
+              <span>➔</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <script>
+    const GAS_CHECKIN_URL = 'https://script.google.com/macros/s/AKfycbyLV4EjB53b74pO6wZXOb2LvN7kd0lCHcdV8fZV_Oep4gP3D_O9ZnbO126JkHQwMnwr/exec?page=self_2';
+    const TOUR_CARD_URL = 'https://korean.visitkorea.or.kr/dgtourcard/pwaTbl/qrMainPwaTbl.do?mbrbId=4bb930d6-5975-4b99-9518-f7979ddb5a66&acsCd=20e241ab-8b7a-40f4-a2b8-dbf0153d7f63&clntId=6b55b6cc-ad21-4e8a-a3eb-a98e8807760b';
+
+    const AUTO_RETURN_SECONDS = 180;
+    let tourTimerInterval = null;
+    let isVoiceGuideEnabled = false;
+    let wakeLock = null;
+
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch (err) {}
+      }
+    }
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState === 'visible') await requestWakeLock();
+    });
+    document.addEventListener('click', async () => {
+      if (!wakeLock) await requestWakeLock();
+    }, { once: true });
+
+    function toggleFullscreen() {
+      const targetEl = document.getElementById('kioskApp') || document.documentElement;
+      const isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      if (!isFullscreen) {
+        const req = targetEl.requestFullscreen || targetEl.webkitRequestFullscreen;
+        if (req) req.call(targetEl).catch(() => {});
+      } else {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) exit.call(document);
+      }
+    }
+
+    function updateFullscreenUI() {
+      const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      const btn = document.getElementById('fullscreenToggleBtn');
+      const text = document.getElementById('fullscreenBtnText');
+      if (btn && text) {
+        btn.classList.toggle('fs-active', isFS);
+        text.innerText = isFS ? '화면 축소' : '전체화면';
+      }
+    }
+    document.addEventListener('fullscreenchange', updateFullscreenUI);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+
+    function toggleVoiceGuide() {
+      isVoiceGuideEnabled = !isVoiceGuideEnabled;
+      localStorage.setItem('kiosk_voice_mode', isVoiceGuideEnabled);
+      const btn = document.getElementById('voiceToggleBtn');
+      const text = document.getElementById('voiceBtnText');
+      btn.classList.toggle('voice-active', isVoiceGuideEnabled);
+      text.innerText = isVoiceGuideEnabled ? '음성안내 ON' : '음성안내 OFF';
+      speakImmediate(isVoiceGuideEnabled ? '음성 안내 기능이 켜졌습니다.' : '음성 안내 기능이 꺼졌습니다.');
+    }
+
+    function speakImmediate(text) {
+      try {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'ko-KR';
+          utter.rate = 1.0;
+          window.speechSynthesis.speak(utter);
+        }
+      } catch (err) {}
+    }
+
+    function voiceRead(text) {
+      if (isVoiceGuideEnabled) speakImmediate(text);
+    }
+
+    function toggleSeniorMode() {
+      const isSenior = document.body.classList.toggle('senior-mode');
+      document.getElementById('seniorBtnText').innerText = isSenior ? '일반 모드' : '큰글씨 모드';
+      document.getElementById('seniorToggleBtn').classList.toggle('active', isSenior);
+      localStorage.setItem('kiosk_senior_mode', isSenior);
+      voiceRead(isSenior ? '큰글씨 모드가 켜졌습니다.' : '일반 모드로 전환되었습니다.');
+    }
+
+    function clearTimers() {
+      if (tourTimerInterval) {
+        clearInterval(tourTimerInterval);
+        tourTimerInterval = null;
+      }
+    }
+
+    function showLoading(message) {
+      document.getElementById('loadingText').innerText = message || '화면을 불러오는 중입니다...';
+      document.getElementById('loadingOverlay').style.display = 'flex';
+    }
+
+    function hideLoading() {
+      document.getElementById('loadingOverlay').style.display = 'none';
+    }
+
+    function openCheckInView() {
+      clearTimers();
+      showLoading('셀프 체크인 화면을 불러오는 중입니다...');
+      document.getElementById('mainHeader').style.display = 'none';
+      document.getElementById('mainHome').style.display = 'none';
+      document.getElementById('viewTourCard').style.display = 'none';
+
+      const view = document.getElementById('viewCheckIn');
+      const iframe = document.getElementById('checkInIframe');
+      iframe.onload = hideLoading;
+      iframe.src = GAS_CHECKIN_URL;
+      view.style.display = 'flex';
+      setTimeout(hideLoading, 4000);
+      voiceRead('셀프 체크인 화면으로 이동합니다.');
+    }
+
+    function openTourCardView() {
+      clearTimers();
+      showLoading('디지털관광주민증 화면을 불러오는 중입니다...');
+      document.getElementById('mainHeader').style.display = 'none';
+      document.getElementById('mainHome').style.display = 'none';
+      document.getElementById('viewCheckIn').style.display = 'none';
+
+      const view = document.getElementById('viewTourCard');
+      const iframe = document.getElementById('tourCardIframe');
+      iframe.onload = hideLoading;
+      iframe.src = TOUR_CARD_URL;
+      view.style.display = 'flex';
+      setTimeout(hideLoading, 4000);
+      voiceRead('디지털 관광주민증 확인 화면입니다. 카메라 권한 요청 시 허용을 눌러주세요.');
+
+      startTourAutoReturnTimer();
+    }
+
+    function startTourAutoReturnTimer() {
+      let left = AUTO_RETURN_SECONDS;
+      const pill = document.getElementById('tourTimerPill');
+      const updateText = () => {
+        const min = Math.floor(left / 60);
+        const sec = left % 60;
+        if (pill) pill.innerText = `${min}분 ${sec < 10 ? '0' : ''}${sec}초 후 처음 화면으로 복귀`;
+      };
+      updateText();
+
+      tourTimerInterval = setInterval(() => {
+        left--;
+        updateText();
+        if (left <= 0) {
+          goHome();
+        }
+      }, 1000);
+    }
+
+    function goHome() {
+      clearTimers();
+      hideLoading();
+
+      document.getElementById('checkInIframe').src = '';
+      document.getElementById('tourCardIframe').src = '';
+      document.getElementById('viewCheckIn').style.display = 'none';
+      document.getElementById('viewTourCard').style.display = 'none';
+
+      document.getElementById('mainHeader').style.display = 'flex';
+      document.getElementById('mainHome').style.display = 'flex';
+      voiceRead('처음 화면입니다. 셀프 체크인 또는 디지털 관광주민증 확인을 선택해 주세요.');
+    }
+
+    window.onload = function() {
+      requestWakeLock();
+      if (localStorage.getItem('kiosk_senior_mode') === 'true') {
+        document.body.classList.add('senior-mode');
+        document.getElementById('seniorBtnText').innerText = '일반 모드';
+        document.getElementById('seniorToggleBtn').classList.add('active');
+      }
+      if (localStorage.getItem('kiosk_voice_mode') === 'true') {
+        isVoiceGuideEnabled = true;
+        document.getElementById('voiceBtnText').innerText = '음성안내 ON';
+        document.getElementById('voiceToggleBtn').classList.add('voice-active');
+      }
+    };
+  </script>
+</body>
+</html>
