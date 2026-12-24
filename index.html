@@ -683,6 +683,13 @@
       iframe.src = `${GAS_CHECKIN_URL}${sep}_t=${Date.now()}`;
     }
 
+    function notifyCheckInIdleTimer() {
+      if (!checkInInnerWindow || !checkInInnerOrigin) return;
+      try {
+        checkInInnerWindow.postMessage({ type: 'START_IDLE_TIMER' }, checkInInnerOrigin);
+      } catch (err) {}
+    }
+
     function openCheckInView() {
       clearTimers();
       document.getElementById('mainHeader').style.display = 'none';
@@ -693,8 +700,9 @@
       view.classList.add('active');
 
       if (isCheckInReady) {
-        // 실제 체크인 내부 화면(CHECKIN_READY)까지 준비 완료됨 -> 모드 동기화 후 즉시 표시!
+        // 실제 체크인 내부 화면(CHECKIN_READY)까지 준비 완료됨 -> 모드 동기화 + 타이머 시작 후 즉시 표시!
         syncModesToCheckIn();
+        notifyCheckInIdleTimer();
         hideLoading();
       } else {
         showLoading('셀프 체크인 화면을 불러오는 중입니다...', 'checkin');
@@ -751,6 +759,7 @@
         document.getElementById('viewTourCard').style.display = 'none';
         document.getElementById('viewCheckIn').classList.add('active');
         tourReturnToCheckIn = false;
+        notifyCheckInIdleTimer();
         voiceRead('체크인 화면으로 돌아왔습니다. 확인 완료 버튼을 눌러 계속 진행해 주세요.');
       } else {
         goHome();
@@ -825,6 +834,7 @@
         checkInInnerOrigin = event.origin;
         syncModesToCheckIn();
         if (document.getElementById('viewCheckIn').classList.contains('active')) {
+          notifyCheckInIdleTimer();
           hideLoading();
         }
       } else if (event.data.type === 'MODES_CHANGED') {
