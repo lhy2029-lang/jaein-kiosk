@@ -330,11 +330,44 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 14px;
+      gap: 16px;
       z-index: 10000;
       font-size: calc(18px * var(--font-scale));
       font-weight: 800;
       color: #1e5ba3;
+      text-align: center;
+      padding: 24px;
+    }
+
+    .loading-actions {
+      display: none;
+      gap: 12px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .loading-action-btn {
+      border: none;
+      border-radius: 14px;
+      padding: 14px 22px;
+      font-size: calc(16px * var(--font-scale));
+      font-weight: 900;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    }
+
+    .loading-action-btn.retry {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .loading-action-btn.home {
+      background: #334155;
+      color: #ffffff;
     }
 
     .spinner {
@@ -358,6 +391,10 @@
     <div id="loadingOverlay" class="iframe-loading" style="display:none;">
       <div class="spinner"></div>
       <div id="loadingText">화면을 불러오는 중입니다...</div>
+      <div id="loadingActions" class="loading-actions">
+        <button class="loading-action-btn retry" onclick="retryActiveView()">🔄 다시 불러오기</button>
+        <button class="loading-action-btn home" onclick="goHome()">🏠 처음 화면으로</button>
+      </div>
     </div>
 
     <!-- 셀프 체크인 iframe 뷰 (GAS 웹앱 - 백그라운드 프리로드 적용) -->
@@ -365,7 +402,7 @@
       <iframe
         id="checkInIframe"
         class="full-iframe"
-        src=""
+        src="about:blank"
         allow="fullscreen"
         allowfullscreen
       ></iframe>
@@ -379,7 +416,7 @@
       <iframe
         id="tourCardIframe"
         class="full-iframe"
-        src=""
+        src="about:blank"
         allow="camera *; microphone *; geolocation *; fullscreen"
         allowfullscreen
       ></iframe>
@@ -459,9 +496,14 @@
     const AUTO_RETURN_SECONDS = 180;
     let tourTimerInterval = null;
     let tourReturnToCheckIn = false;
-    let loadingTimer = null;
-    let isCheckInPreloaded = false;
+    let loadingActionTimer = null;
+    let loadingFallbackTimer = null;
+    let activeLoadingTarget = '';
+    let checkInLoadSeq = 0;
+    let isCheckInReady = false;
     let isCheckInLoading = false;
+    let checkInInnerWindow = null;
+    let checkInInnerOrigin = '';
     let isVoiceGuideEnabled = false;
     let wakeLock = null;
 
@@ -501,14 +543,37 @@
     document.addEventListener('fullscreenchange', updateFullscreenUI);
     document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
 
+    function applyModesUI(senior, voice) {
+      const isSenior = !!senior;
+      const isVoice = !!voice;
+
+      document.body.classList.toggle('senior-mode', isSenior);
+      document.getElementById('seniorBtnText').innerText = isSenior ? '일반 모드' : '큰글씨 모드';
+      document.getElementById('seniorToggleBtn').classList.toggle('active', isSenior);
+      try { localStorage.setItem('kiosk_senior_mode', isSenior); } catch (e) {}
+
+      isVoiceGuideEnabled = isVoice;
+      document.getElementById('voiceToggleBtn').classList.toggle('voice-active', isVoice);
+      document.getElementById('voiceBtnText').innerText = isVoice ? '음성안내 ON' : '음성안내 OFF';
+      try { localStorage.setItem('kiosk_voice_mode', isVoice); } catch (e) {}
+    }
+
+    function syncModesToCheckIn() {
+      if (!checkInInnerWindow || !checkInInnerOrigin) return;
+      try {
+        checkInInnerWindow.postMessage({
+          type: 'SYNC_MODES',
+          senior: document.body.classList.contains('senior-mode'),
+          voice: isVoiceGuideEnabled
+        }, checkInInnerOrigin);
+      } catch (err) {}
+    }
+
     function toggleVoiceGuide() {
-      isVoiceGuideEnabled = !isVoiceGuideEnabled;
-      localStorage.setItem('kiosk_voice_mode', isVoiceGuideEnabled);
-      const btn = document.getElementById('voiceToggleBtn');
-      const text = document.getElementById('voiceBtnText');
-      btn.classList.toggle('voice-active', isVoiceGuideEnabled);
-      text.innerText = isVoiceGuideEnabled ? '음성안내 ON' : '음성안내 OFF';
-      speakImmediate(isVoiceGuideEnabled ? '음성 안내 기능이 켜졌습니다.' : '음성 안내 기능이 꺼졌습니다.');
+      const nextVoice = !isVoiceGuideEnabled;
+      applyModesUI(document.body.classList.contains('senior-mode'), nextVoice);
+      syncModesToCheckIn();
+      speakImmediate(nextVoice ? '음성 안내 기능이 켜졌습니다.' : '음성 안내 기능이 꺼졌습니다.');
     }
 
     function speakImmediate(text) {
@@ -528,11 +593,10 @@
     }
 
     function toggleSeniorMode() {
-      const isSenior = document.body.classList.toggle('senior-mode');
-      document.getElementById('seniorBtnText').innerText = isSenior ? '일반 모드' : '큰글씨 모드';
-      document.getElementById('seniorToggleBtn').classList.toggle('active', isSenior);
-      localStorage.setItem('kiosk_senior_mode', isSenior);
-      voiceRead(isSenior ? '큰글씨 모드가 켜졌습니다.' : '일반 모드로 전환되었습니다.');
+      const nextSenior = !document.body.classList.contains('senior-mode');
+      applyModesUI(nextSenior, isVoiceGuideEnabled);
+      syncModesToCheckIn();
+      voiceRead(nextSenior ? '큰글씨 모드가 켜졌습니다.' : '일반 모드로 전환되었습니다.');
     }
 
     function clearTimers() {
@@ -542,37 +606,81 @@
       }
     }
 
-    function showLoading(message, maxMs = 2800) {
-      if (loadingTimer) {
-        clearTimeout(loadingTimer);
-        loadingTimer = null;
-      }
+    function showLoading(message, target = 'checkin', autoHideMs = 0) {
+      if (loadingActionTimer) { clearTimeout(loadingActionTimer); loadingActionTimer = null; }
+      if (loadingFallbackTimer) { clearTimeout(loadingFallbackTimer); loadingFallbackTimer = null; }
+
+      activeLoadingTarget = target;
       document.getElementById('loadingText').innerText = message || '화면을 불러오는 중입니다...';
+      document.getElementById('loadingActions').style.display = 'none';
       document.getElementById('loadingOverlay').style.display = 'flex';
-      loadingTimer = setTimeout(hideLoading, maxMs);
+
+      // 4초 이상 걸리면 멈추지 않도록 '다시 불러오기 / 처음 화면으로' 버튼 표시
+      loadingActionTimer = setTimeout(() => {
+        document.getElementById('loadingText').innerText = '연결이 지연되고 있습니다. 잠시만 기다리시거나 다시 시도해 주세요.';
+        document.getElementById('loadingActions').style.display = 'flex';
+      }, 4000);
+
+      if (autoHideMs > 0) {
+        loadingFallbackTimer = setTimeout(hideLoading, autoHideMs);
+      }
     }
 
     function hideLoading() {
-      if (loadingTimer) {
-        clearTimeout(loadingTimer);
-        loadingTimer = null;
-      }
+      if (loadingActionTimer) { clearTimeout(loadingActionTimer); loadingActionTimer = null; }
+      if (loadingFallbackTimer) { clearTimeout(loadingFallbackTimer); loadingFallbackTimer = null; }
+      document.getElementById('loadingActions').style.display = 'none';
       document.getElementById('loadingOverlay').style.display = 'none';
     }
 
-    function preloadCheckInIframe() {
+    function retryActiveView() {
+      if (activeLoadingTarget === 'tour') {
+        openTourCardView(tourReturnToCheckIn);
+      } else {
+        preloadCheckInIframe(true);
+        showLoading('셀프 체크인 화면을 다시 불러오는 중입니다...', 'checkin');
+      }
+    }
+
+    function preloadCheckInIframe(forceReload = false) {
       const iframe = document.getElementById('checkInIframe');
-      if (!iframe || isCheckInLoading || isCheckInPreloaded) return;
+      if (!iframe) return;
+      if (!forceReload && (isCheckInLoading || isCheckInReady)) return;
+
+      const mySeq = ++checkInLoadSeq;
+      isCheckInReady = false;
       isCheckInLoading = true;
+      checkInInnerWindow = null;
+      checkInInnerOrigin = '';
+
+      // 이전 onload 핸들러를 먼저 제거해 빈 프레임 이벤트 오작동 방지
+      iframe.onload = null;
+      iframe.onerror = null;
+
       iframe.onload = () => {
-        isCheckInLoading = false;
-        isCheckInPreloaded = true;
-        // 사용자가 이미 셀프 체크인을 눌러 대기 중이었다면 즉시 로딩 해제
-        if (document.getElementById('viewCheckIn').classList.contains('active')) {
-          hideLoading();
-        }
+        // 오래된 로드 이벤트 무시
+        if (mySeq !== checkInLoadSeq) return;
+        // GAS는 바깥쪽 프레임 onload 후 안쪽 self_checkin_2가 추가로 로드됨
+        // CHECKIN_READY 신호가 안 오는 구버전 대비 2.2초 안전 폴백만 설정
+        setTimeout(() => {
+          if (mySeq !== checkInLoadSeq || isCheckInReady) return;
+          isCheckInLoading = false;
+          isCheckInReady = true;
+          if (document.getElementById('viewCheckIn').classList.contains('active')) {
+            hideLoading();
+          }
+        }, 2200);
       };
-      iframe.src = GAS_CHECKIN_URL;
+
+      iframe.onerror = () => {
+        if (mySeq !== checkInLoadSeq) return;
+        isCheckInLoading = false;
+        isCheckInReady = false;
+      };
+
+      // 캐시·빈 URL 충돌 방지를 위해 타임스탬프를 붙여 바로 새 GAS 주소 로드
+      const sep = GAS_CHECKIN_URL.includes('?') ? '&' : '?';
+      iframe.src = `${GAS_CHECKIN_URL}${sep}_t=${Date.now()}`;
     }
 
     function openCheckInView() {
@@ -584,13 +692,14 @@
       const view = document.getElementById('viewCheckIn');
       view.classList.add('active');
 
-      if (isCheckInPreloaded) {
-        // 이미 백그라운드에서 로드됨 -> 로딩 없이 즉시 표시!
+      if (isCheckInReady) {
+        // 실제 체크인 내부 화면(CHECKIN_READY)까지 준비 완료됨 -> 모드 동기화 후 즉시 표시!
+        syncModesToCheckIn();
         hideLoading();
       } else {
-        showLoading('셀프 체크인 화면을 불러오는 중입니다...', 2800);
+        showLoading('셀프 체크인 화면을 불러오는 중입니다...', 'checkin');
         if (!isCheckInLoading) {
-          preloadCheckInIframe();
+          preloadCheckInIframe(true);
         }
       }
       voiceRead('셀프 체크인 화면으로 이동합니다.');
@@ -612,7 +721,7 @@
         }
       }
 
-      showLoading('디지털관광주민증 화면을 불러오는 중입니다...');
+      showLoading('디지털관광주민증 화면을 불러오는 중입니다...', 'tour', 3500);
       document.getElementById('mainHeader').style.display = 'none';
       document.getElementById('mainHome').style.display = 'none';
 
@@ -623,6 +732,7 @@
 
       const view = document.getElementById('viewTourCard');
       const iframe = document.getElementById('tourCardIframe');
+      iframe.onload = null;
       iframe.onload = hideLoading;
       iframe.src = TOUR_CARD_URL;
       view.style.display = 'flex';
@@ -635,7 +745,9 @@
       if (tourReturnToCheckIn) {
         clearTimers();
         hideLoading();
-        document.getElementById('tourCardIframe').src = '';
+        const tourIframe = document.getElementById('tourCardIframe');
+        tourIframe.onload = null;
+        tourIframe.src = 'about:blank';
         document.getElementById('viewTourCard').style.display = 'none';
         document.getElementById('viewCheckIn').classList.add('active');
         tourReturnToCheckIn = false;
@@ -670,19 +782,17 @@
       hideLoading();
       tourReturnToCheckIn = false;
 
-      document.getElementById('tourCardIframe').src = '';
+      const tourIframe = document.getElementById('tourCardIframe');
+      tourIframe.onload = null;
+      tourIframe.src = 'about:blank';
       document.getElementById('viewTourCard').style.display = 'none';
       document.getElementById('viewCheckIn').classList.remove('active');
 
       document.getElementById('mainHeader').style.display = 'flex';
       document.getElementById('mainHome').style.display = 'flex';
 
-      // 다음 고객을 위해 체크인 iframe을 백그라운드에서 새 상태로 다시 프리로드
-      const checkIframe = document.getElementById('checkInIframe');
-      isCheckInPreloaded = false;
-      isCheckInLoading = false;
-      checkIframe.src = '';
-      setTimeout(preloadCheckInIframe, 150);
+      // src='' 대신 기존 핸들러를 정리하고 바로 새 GAS 세션을 백그라운드 프리로드
+      preloadCheckInIframe(true);
 
       voiceRead('처음 화면입니다. 셀프 체크인 또는 디지털 관광주민증 확인을 선택해 주세요.');
     }
@@ -708,7 +818,18 @@
       if (!event || !isTrustedGasOrigin(event.origin)) return;
       if (!event.data || typeof event.data !== 'object') return;
 
-      if (event.data.type === 'GO_HOME') {
+      if (event.data.type === 'CHECKIN_READY') {
+        isCheckInLoading = false;
+        isCheckInReady = true;
+        checkInInnerWindow = event.source;
+        checkInInnerOrigin = event.origin;
+        syncModesToCheckIn();
+        if (document.getElementById('viewCheckIn').classList.contains('active')) {
+          hideLoading();
+        }
+      } else if (event.data.type === 'MODES_CHANGED') {
+        applyModesUI(event.data.senior, event.data.voice);
+      } else if (event.data.type === 'GO_HOME') {
         goHome();
       } else if (event.data.type === 'OPEN_TOUR_CARD_RETURN_TO_CHECKIN') {
         openTourCardView(true);
