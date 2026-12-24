@@ -254,6 +254,25 @@
       flex-direction: column;
     }
 
+    /* 셀프 체크인은 백그라운드 프리로드를 위해 visibility로 토글 */
+    .preload-view {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      visibility: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .preload-view.active {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+    }
+
     .full-iframe {
       width: 100%;
       height: 100%;
@@ -340,8 +359,8 @@
       <div id="loadingText">화면을 불러오는 중입니다...</div>
     </div>
 
-    <!-- 셀프 체크인 iframe 뷰 (GAS 웹앱) -->
-    <div id="viewCheckIn" class="fullscreen-view">
+    <!-- 셀프 체크인 iframe 뷰 (GAS 웹앱 - 백그라운드 프리로드 적용) -->
+    <div id="viewCheckIn" class="preload-view">
       <iframe
         id="checkInIframe"
         class="full-iframe"
@@ -439,6 +458,9 @@
     const AUTO_RETURN_SECONDS = 180;
     let tourTimerInterval = null;
     let tourReturnToCheckIn = false;
+    let loadingTimer = null;
+    let isCheckInPreloaded = false;
+    let isCheckInLoading = false;
     let isVoiceGuideEnabled = false;
     let wakeLock = null;
 
@@ -519,30 +541,57 @@
       }
     }
 
-    function showLoading(message) {
+    function showLoading(message, maxMs = 2800) {
+      if (loadingTimer) {
+        clearTimeout(loadingTimer);
+        loadingTimer = null;
+      }
       document.getElementById('loadingText').innerText = message || '화면을 불러오는 중입니다...';
       document.getElementById('loadingOverlay').style.display = 'flex';
+      loadingTimer = setTimeout(hideLoading, maxMs);
     }
 
     function hideLoading() {
+      if (loadingTimer) {
+        clearTimeout(loadingTimer);
+        loadingTimer = null;
+      }
       document.getElementById('loadingOverlay').style.display = 'none';
+    }
+
+    function preloadCheckInIframe() {
+      const iframe = document.getElementById('checkInIframe');
+      if (!iframe || isCheckInLoading || isCheckInPreloaded) return;
+      isCheckInLoading = true;
+      iframe.onload = () => {
+        isCheckInLoading = false;
+        isCheckInPreloaded = true;
+        // 사용자가 이미 셀프 체크인을 눌러 대기 중이었다면 즉시 로딩 해제
+        if (document.getElementById('viewCheckIn').classList.contains('active')) {
+          hideLoading();
+        }
+      };
+      iframe.src = GAS_CHECKIN_URL;
     }
 
     function openCheckInView() {
       clearTimers();
-      showLoading('셀프 체크인 화면을 불러오는 중입니다...');
       document.getElementById('mainHeader').style.display = 'none';
       document.getElementById('mainHome').style.display = 'none';
       document.getElementById('viewTourCard').style.display = 'none';
 
       const view = document.getElementById('viewCheckIn');
-      const iframe = document.getElementById('checkInIframe');
-      iframe.onload = () => {
+      view.classList.add('active');
+
+      if (isCheckInPreloaded) {
+        // 이미 백그라운드에서 로드됨 -> 로딩 없이 즉시 표시!
         hideLoading();
-      };
-      iframe.src = GAS_CHECKIN_URL;
-      view.style.display = 'flex';
-      setTimeout(hideLoading, 4000);
+      } else {
+        showLoading('셀프 체크인 화면을 불러오는 중입니다...', 2800);
+        if (!isCheckInLoading) {
+          preloadCheckInIframe();
+        }
+      }
       voiceRead('셀프 체크인 화면으로 이동합니다.');
     }
 
@@ -568,7 +617,7 @@
 
       // 체크인 도중 QR 스캔하러 온 경우, 체크인 iframe(src)은 유지해 입력 상태를 보존!
       if (!tourReturnToCheckIn) {
-        document.getElementById('viewCheckIn').style.display = 'none';
+        document.getElementById('viewCheckIn').classList.remove('active');
       }
 
       const view = document.getElementById('viewTourCard');
@@ -576,7 +625,6 @@
       iframe.onload = hideLoading;
       iframe.src = TOUR_CARD_URL;
       view.style.display = 'flex';
-      setTimeout(hideLoading, 4000);
       voiceRead('디지털 관광주민증 확인 화면입니다. 고객님 스마트폰의 QR코드를 태블릿 카메라에 스캔해 주세요.');
 
       startTourAutoReturnTimer();
@@ -588,7 +636,7 @@
         hideLoading();
         document.getElementById('tourCardIframe').src = '';
         document.getElementById('viewTourCard').style.display = 'none';
-        document.getElementById('viewCheckIn').style.display = 'flex';
+        document.getElementById('viewCheckIn').classList.add('active');
         tourReturnToCheckIn = false;
         voiceRead('체크인 화면으로 돌아왔습니다. 확인 완료 버튼을 눌러 계속 진행해 주세요.');
       } else {
@@ -621,13 +669,20 @@
       hideLoading();
       tourReturnToCheckIn = false;
 
-      document.getElementById('checkInIframe').src = '';
       document.getElementById('tourCardIframe').src = '';
-      document.getElementById('viewCheckIn').style.display = 'none';
       document.getElementById('viewTourCard').style.display = 'none';
+      document.getElementById('viewCheckIn').classList.remove('active');
 
       document.getElementById('mainHeader').style.display = 'flex';
       document.getElementById('mainHome').style.display = 'flex';
+
+      // 다음 고객을 위해 체크인 iframe을 백그라운드에서 새 상태로 다시 프리로드
+      const checkIframe = document.getElementById('checkInIframe');
+      isCheckInPreloaded = false;
+      isCheckInLoading = false;
+      checkIframe.src = '';
+      setTimeout(preloadCheckInIframe, 150);
+
       voiceRead('처음 화면입니다. 셀프 체크인 또는 디지털 관광주민증 확인을 선택해 주세요.');
     }
 
@@ -653,6 +708,9 @@
         document.getElementById('voiceBtnText').innerText = '음성안내 ON';
         document.getElementById('voiceToggleBtn').classList.add('voice-active');
       }
+
+      // 첫 화면이 열리자마자 셀프 체크인 iframe을 백그라운드에서 미리 로드 (속도 개선)
+      setTimeout(preloadCheckInIframe, 300);
     };
   </script>
 </body>
