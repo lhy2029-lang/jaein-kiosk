@@ -8,6 +8,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="재인폭포 키오스크">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
 
   <style>
     :root {
@@ -686,9 +687,27 @@
       voiceRead('처음 화면입니다. 셀프 체크인 또는 디지털 관광주민증 확인을 선택해 주세요.');
     }
 
+    // 허용된 Google Apps Script 출처만 신뢰하여 postMessage 수신
+    function isTrustedGasOrigin(origin) {
+      if (!origin || typeof origin !== 'string') return false;
+      try {
+        const u = new URL(origin);
+        if (u.protocol !== 'https:') return false;
+        return (
+          u.hostname === 'script.google.com' ||
+          u.hostname.endsWith('-script.googleusercontent.com') ||
+          u.hostname === 'script.googleusercontent.com'
+        );
+      } catch (e) {
+        return false;
+      }
+    }
+
     // GAS 체크인 화면 내부(self_checkin_2)의 신호 수신
     window.addEventListener('message', function(event) {
-      if (!event || !event.data) return;
+      if (!event || !isTrustedGasOrigin(event.origin)) return;
+      if (!event.data || typeof event.data !== 'object') return;
+
       if (event.data.type === 'GO_HOME') {
         goHome();
       } else if (event.data.type === 'OPEN_TOUR_CARD_RETURN_TO_CHECKIN') {
