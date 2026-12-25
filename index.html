@@ -382,6 +382,76 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
+
+    /* 관리자 숨김 상태 모달 (로고 5회 연속 터치) */
+    .admin-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20000;
+      padding: 20px;
+    }
+    .admin-modal-box {
+      background: #ffffff;
+      width: 100%;
+      max-width: 480px;
+      border-radius: 20px;
+      padding: 26px 24px;
+      box-shadow: 0 20px 30px rgba(0, 0, 0, 0.3);
+      border: 2px solid #cbd5e1;
+      text-align: left;
+    }
+    .admin-modal-title {
+      font-size: calc(20px * var(--font-scale));
+      font-weight: 900;
+      color: #0f172a;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .admin-info-list {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: calc(14px * var(--font-scale));
+      color: #334155;
+    }
+    .admin-info-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .admin-info-val {
+      font-weight: 900;
+      color: #1e5ba3;
+      text-align: right;
+    }
+    .admin-btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .admin-btn {
+      padding: 13px 14px;
+      border-radius: 12px;
+      border: none;
+      font-size: calc(14.5px * var(--font-scale));
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .admin-btn.reload { background: var(--primary); color: #ffffff; }
+    .admin-btn.reset { background: #f1f5f9; color: #334155; border: 1.5px solid #cbd5e1; }
+    .admin-btn.close { grid-column: span 2; background: #0f172a; color: #ffffff; margin-top: 2px; }
   </style>
 </head>
 <body>
@@ -425,7 +495,7 @@
 
     <!-- 메인 헤더 -->
     <header id="mainHeader">
-      <div class="brand" onclick="goHome()">
+      <div class="brand" onclick="handleBrandTap()">
         🏕️ 재인폭포 오토캠핑장
         <span style="font-size: 0.7em; background:#f59e0b; color:white; padding:2px 8px; border-radius:10px;">셀프체크인</span>
       </div>
@@ -487,9 +557,40 @@
       </div>
     </main>
 
+    <!-- 관리자 숨김 상태 모달 (상단 로고 5회 연속 터치) -->
+    <div id="adminModal" class="admin-modal-overlay" onclick="if(event.target===this) closeAdminModal()">
+      <div class="admin-modal-box">
+        <div class="admin-modal-title">🛠️ 키오스크 버전 · 상태 확인</div>
+        <div class="admin-info-list">
+          <div class="admin-info-row">
+            <span>GitHub Pages (index.html)</span>
+            <span class="admin-info-val" id="adminWrapperUpdated">-</span>
+          </div>
+          <div class="admin-info-row">
+            <span>GAS (self_checkin_2.html)</span>
+            <span class="admin-info-val" id="adminCheckInUpdated">연결 대기</span>
+          </div>
+          <div class="admin-info-row">
+            <span>체크인 프리로드 상태</span>
+            <span class="admin-info-val" id="adminPreloadState">-</span>
+          </div>
+          <div class="admin-info-row">
+            <span>현재 설정</span>
+            <span class="admin-info-val" id="adminModeState">-</span>
+          </div>
+        </div>
+        <div class="admin-btn-grid">
+          <button class="admin-btn reload" onclick="location.reload()">🔄 강제 새로고침</button>
+          <button class="admin-btn reset" onclick="resetKioskPreferences()">🧹 모드 설정 초기화</button>
+          <button class="admin-btn close" onclick="closeAdminModal()">닫기</button>
+        </div>
+      </div>
+    </div>
+
   </div>
 
   <script>
+    const KIOSK_WRAPPER_UPDATED_AT = '2026-12-24 17:48';
     const GAS_CHECKIN_URL = 'https://script.google.com/macros/s/AKfycbyLV4EjB53b74pO6wZXOb2LvN7kd0lCHcdV8fZV_Oep4gP3D_O9ZnbO126JkHQwMnwr/exec?page=self_2';
     const TOUR_CARD_URL = 'https://korean.visitkorea.or.kr/dgtourcard/pwaTbl/qrMainPwaTbl.do?mbrbId=4bb930d6-5975-4b99-9518-f7979ddb5a66&acsCd=20e241ab-8b7a-40f4-a2b8-dbf0153d7f63&clntId=6b55b6cc-ad21-4e8a-a3eb-a98e8807760b';
 
@@ -504,8 +605,41 @@
     let isCheckInLoading = false;
     let checkInInnerWindow = null;
     let checkInInnerOrigin = '';
+    let lastKnownCheckInUpdatedAt = '';
+    let brandTapCount = 0;
+    let brandTapTimer = null;
     let isVoiceGuideEnabled = false;
     let wakeLock = null;
+
+    function handleBrandTap() {
+      brandTapCount++;
+      if (brandTapTimer) clearTimeout(brandTapTimer);
+      if (brandTapCount >= 5) {
+        brandTapCount = 0;
+        openAdminModal();
+        return;
+      }
+      brandTapTimer = setTimeout(() => { brandTapCount = 0; }, 2500);
+    }
+
+    function openAdminModal() {
+      document.getElementById('adminWrapperUpdated').innerText = KIOSK_WRAPPER_UPDATED_AT;
+      document.getElementById('adminCheckInUpdated').innerText = lastKnownCheckInUpdatedAt || (isCheckInLoading ? '불러오는 중...' : '미연결');
+      document.getElementById('adminPreloadState').innerText = isCheckInReady ? '준비 완료 ✅' : (isCheckInLoading ? '로딩 중 ⏳' : '대기');
+      const seniorOn = document.body.classList.contains('senior-mode');
+      document.getElementById('adminModeState').innerText = `큰글씨 ${seniorOn ? 'ON' : 'OFF'} / 음성 ${isVoiceGuideEnabled ? 'ON' : 'OFF'}`;
+      document.getElementById('adminModal').style.display = 'flex';
+    }
+
+    function closeAdminModal() {
+      document.getElementById('adminModal').style.display = 'none';
+    }
+
+    function resetKioskPreferences() {
+      applyModesUI(false, false);
+      syncModesToCheckIn();
+      openAdminModal();
+    }
 
     async function requestWakeLock() {
       if ('wakeLock' in navigator) {
@@ -832,6 +966,9 @@
         isCheckInReady = true;
         checkInInnerWindow = event.source;
         checkInInnerOrigin = event.origin;
+        if (typeof event.data.htmlUpdatedAt === 'string') {
+          lastKnownCheckInUpdatedAt = event.data.htmlUpdatedAt.slice(0, 32);
+        }
         syncModesToCheckIn();
         if (document.getElementById('viewCheckIn').classList.contains('active')) {
           notifyCheckInIdleTimer();
